@@ -24,6 +24,11 @@
       padding: 8px 16px;
       border-radius: 8px;
       box-shadow: 0 1px 4px rgba(0,0,0,0.1);
+      gap: 12px;
+    }
+    .toolbar-btns {
+      display: flex;
+      flex-shrink: nowrap;
     }
     .toolbar-btns button {
       padding: 6px 14px;
@@ -60,11 +65,6 @@
       vertical-align: middle;
       padding: 6px 4px;
       word-wrap: break-word;
-    }
-    .bg-orange {
-      background-color: #f4b084;
-      font-weight: bold;
-      color: #0000cc;
     }
     .bg-peach {
       background-color: #fbe5d6;
@@ -131,20 +131,23 @@
     }
     .assigned-tag {
       display: inline-block;
-      background: rgba(255, 255, 255, 0.85);
+      background: rgba(255, 255, 255, 0.9);
       border: 1px solid #888;
       border-radius: 4px;
       padding: 2px 6px;
       margin: 2px;
-      font-size: 16px;
+      font-size: 15px;
       font-weight: bold;
       color: #000;
-      cursor: pointer;
+      cursor: grab;
+      user-select: none;
+    }
+    .assigned-tag:active {
+      cursor: grabbing;
     }
     .assigned-tag:hover {
       background: #ffdddd;
       border-color: #e74c3c;
-      text-decoration: line-through;
     }
     .assigned-tag.red-text {
       color: #ff0000;
@@ -158,6 +161,7 @@
       padding: 6px;
       max-height: 90vh;
       overflow-y: auto;
+      flex-shrink: 0;
     }
     .group-title {
       font-size: 13px;
@@ -197,7 +201,9 @@
 <body>
 
   <div class="toolbar">
-    <div class="tip">💡 <b>操作說明：</b>從右側拖曳人員進表格即可填入；<b>點擊格子內姓名</b>可移除；人數與備註可直接點擊編輯。</div>
+    <div class="tip">
+      💡 <b>操作說明：</b>從右側拖曳人員進表格；<b>表格內姓名可直接拖到另一格移動</b>；<b>點擊格子內姓名</b>可移除；人數與備註可直接點擊編輯。
+    </div>
     <div class="toolbar-btns">
       <button class="btn-print" onclick="window.print()">🖨️ 列印 / 另存PDF</button>
       <button class="btn-clear" onclick="clearBoard()">🗑️ 清空排班</button>
@@ -339,6 +345,9 @@
       }
     ];
 
+    // 追蹤目前拖曳來源：右側名單（複製）或表格內某格（移動）
+    let dragPayload = null;
+
     // 渲染右側名單
     const sidebar = document.getElementById("rosterSidebar");
     roster.forEach(group => {
@@ -353,7 +362,12 @@
         div.draggable = true;
         div.textContent = name;
         div.addEventListener("dragstart", (e) => {
+          dragPayload = { source: "roster", name };
+          e.dataTransfer.effectAllowed = "copy";
           e.dataTransfer.setData("text/plain", name);
+        });
+        div.addEventListener("dragend", () => {
+          dragPayload = null;
         });
         sidebar.appendChild(div);
       });
@@ -375,16 +389,40 @@
         const isRed = cell.dataset.red === "true";
         cell.innerHTML = "";
         const list = state.cells[cellId] || [];
+
         list.forEach((name, idx) => {
           const tag = document.createElement("span");
           tag.className = "assigned-tag" + (isRed ? " red-text" : "");
           tag.textContent = name;
-          tag.title = "點擊移除";
+          tag.draggable = true;
+          tag.title = "拖曳到其他格子移動；點擊移除";
+
+          // 表格內姓名開始拖曳（移動）
+          tag.addEventListener("dragstart", (e) => {
+            e.stopPropagation();
+            dragPayload = {
+              source: "cell",
+              name,
+              fromCell: cellId,
+              fromIndex: idx
+            };
+            e.dataTransfer.effectAllowed = "move";
+            e.dataTransfer.setData("text/plain", name);
+            tag.style.opacity = "0.5";
+          });
+
+          tag.addEventListener("dragend", () => {
+            tag.style.opacity = "1";
+            dragPayload = null;
+          });
+
+          // 點擊移除
           tag.addEventListener("click", () => {
             state.cells[cellId].splice(idx, 1);
             saveState();
             renderCells();
           });
+
           cell.appendChild(tag);
         });
       });
@@ -401,19 +439,38 @@
     document.querySelectorAll(".drop-zone").forEach(cell => {
       cell.addEventListener("dragover", (e) => {
         e.preventDefault();
+        e.dataTransfer.dropEffect = dragPayload?.source === "cell" ? "move" : "copy";
         cell.classList.add("drag-over");
       });
+
       cell.addEventListener("dragleave", () => {
         cell.classList.remove("drag-over");
       });
+
       cell.addEventListener("drop", (e) => {
         e.preventDefault();
         cell.classList.remove("drag-over");
-        const name = e.dataTransfer.getData("text/plain");
+
+        const targetCell = cell.dataset.cell;
+        const payload = dragPayload;
+        dragPayload = null;
+
+        const name = payload?.name || e.dataTransfer.getData("text/plain");
         if (!name) return;
-        const cellId = cell.dataset.cell;
-        if (!state.cells[cellId]) state.cells[cellId] = [];
-        state.cells[cellId].push(name);
+
+        if (payload && payload.source === "cell") {
+          const { fromCell, fromIndex } = payload;
+          if (fromCell === targetCell) return;
+          if (state.cells[fromCell]) {
+            state.cells[fromCell].splice(fromIndex, 1);
+          }
+        }
+
+        if (!state.cells[targetCell]) state.cells[targetCell] = [];
+        if (!state.cells[targetCell].includes(name)) {
+          state.cells[targetCell].push(name);
+        }
+
         saveState();
         renderCells();
       });
