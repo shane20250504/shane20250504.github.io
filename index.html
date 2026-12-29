@@ -15,6 +15,14 @@
       background-color: #f0f2f5;
       color: #000;
     }
+    .board, .sidebar, .toolbar {
+      user-select: none;
+      -webkit-user-select: none;
+    }
+    [contenteditable="true"] {
+      user-select: text;
+      -webkit-user-select: text;
+    }
     .toolbar {
       display: flex;
       justify-content: space-between;
@@ -28,7 +36,7 @@
     }
     .toolbar-btns {
       display: flex;
-      flex-shrink: nowrap;
+      flex-shrink: 0;
     }
     .toolbar-btns button {
       padding: 6px 14px;
@@ -438,8 +446,9 @@
     // 綁定拖曳目標事件
     document.querySelectorAll(".drop-zone").forEach(cell => {
       cell.addEventListener("dragover", (e) => {
+        if (!dragPayload) return;
         e.preventDefault();
-        e.dataTransfer.dropEffect = dragPayload?.source === "cell" ? "move" : "copy";
+        e.dataTransfer.dropEffect = dragPayload.source === "cell" ? "move" : "copy";
         cell.classList.add("drag-over");
       });
 
@@ -455,10 +464,11 @@
         const payload = dragPayload;
         dragPayload = null;
 
-        const name = payload?.name || e.dataTransfer.getData("text/plain");
-        if (!name) return;
+        // 只接受從右側名單或表格內姓名標籤發起的拖曳
+        if (!payload || !payload.name) return;
+        const name = payload.name;
 
-        if (payload && payload.source === "cell") {
+        if (payload.source === "cell") {
           const { fromCell, fromIndex } = payload;
           if (fromCell === targetCell) return;
           if (state.cells[fromCell]) {
